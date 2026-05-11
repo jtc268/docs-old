@@ -1,0 +1,84 @@
+---
+title: "User-facing tools"
+description: "Understand the main apps, packages, viewers, and converters in the tscircuit ecosystem"
+sidebar_position: 3
+---
+
+tscircuit has a few different user-facing tools. They all center around the
+same flow: write a circuit with TypeScript and React, compile it to Circuit
+JSON, preview the result, then export the manufacturing or interchange formats
+you need.
+
+## Start here
+
+Use [tscircuit.com](https://tscircuit.com) or the
+[online editor](https://tscircuit.com/editor) when you want the fastest way to
+try a circuit in the browser. The website is the main hosted workspace for
+editing snippets, exploring published work, and previewing circuits without
+setting up a local project.
+
+Use the [tscircuit CLI](https://github.com/tscircuit/cli) when you want a local
+development workflow. The CLI creates projects, starts a local development
+server, and lets you keep circuits in your own repository.
+
+## Core pieces
+
+| Tool | Use it for | Link |
+| --- | --- | --- |
+| `@tscircuit/core` | Compiling TypeScript/React circuit code into Circuit JSON. | [GitHub](https://github.com/tscircuit/core) |
+| Circuit JSON | The shared low-level representation used by viewers, exporters, checks, and manufacturing tools. | [GitHub](https://github.com/tscircuit/circuit-json) |
+| Runframe | Running tscircuit code in a browser worker and showing schematic, PCB, and 3D previews. | [GitHub](https://github.com/tscircuit/runframe) |
+| tscircuit CLI | Creating and previewing local tscircuit projects. | [GitHub](https://github.com/tscircuit/cli) |
+
+## Preview tools
+
+The preview tools read Circuit JSON and render a specific view of the design.
+You normally use these through tscircuit.com, Runframe, or the CLI, but each
+viewer can also be used directly in custom apps.
+
+| Tool | What it shows | Link |
+| --- | --- | --- |
+| PCB viewer | The PCB layout view for Circuit JSON. | [GitHub](https://github.com/tscircuit/pcb-viewer) |
+| Schematic viewer | The schematic view for Circuit JSON. | [GitHub](https://github.com/tscircuit/schematic-viewer) |
+| 3D viewer | A 3D board preview for tscircuit designs. | [GitHub](https://github.com/tscircuit/3d-viewer) |
+| Assembly viewer | A placement-oriented board assembly view. | [GitHub](https://github.com/tscircuit/assembly-viewer) |
+
+## Autorouting
+
+Use [autorouting.com](https://autorouting.com) or the
+[tscircuit autorouter](https://github.com/tscircuit/tscircuit-autorouter) when
+you want traces generated from a board layout. The autorouter works from the
+same circuit data model as the rest of tscircuit, so routed output can continue
+through the normal preview and export pipeline.
+
+For custom routing work, see the
+[custom autorouters list](https://github.com/tscircuit/awesome-tscircuit-autorouters)
+and the [custom autorouter example](https://github.com/tscircuit/example-custom-autorouter).
+
+## Converters and exporters
+
+Converters move designs between Circuit JSON and other file formats. Use them
+when you need to import existing CAD data, export manufacturing files, or feed
+another tool in your hardware workflow.
+
+| Tool | Direction | Link |
+| --- | --- | --- |
+| Circuit JSON to KiCad | Export Circuit JSON to KiCad. | [GitHub](https://github.com/tscircuit/circuit-json-to-kicad) |
+| KiCad to Circuit JSON | Import KiCad projects into Circuit JSON. | [GitHub](https://github.com/tscircuit/kicad-to-circuit-json) |
+| KiCad component converter | Convert KiCad component files into Circuit JSON. | [GitHub](https://github.com/tscircuit/kicad-component-converter) |
+| EasyEDA converter | Convert EasyEDA JSON footprints into tscircuit JSON. | [GitHub](https://github.com/tscircuit/easyeda-converter) |
+| Circuit JSON to Gerber | Export Gerber manufacturing files. | [GitHub](https://github.com/tscircuit/circuit-json-to-gerber) |
+| Circuit JSON to BOM CSV | Export a bill of materials CSV. | [GitHub](https://github.com/tscircuit/circuit-json-to-bom-csv) |
+| Circuit JSON to GLTF | Export a 3D model. | [GitHub](https://github.com/tscircuit/circuit-json-to-gltf) |
+| Circuit JSON to STEP | Export a STEP model. | [GitHub](https://github.com/tscircuit/circuit-json-to-step) |
+| Circuit JSON to tscircuit | Convert Circuit JSON back into tscircuit code. | [GitHub](https://github.com/tscircuit/circuit-json-to-tscircuit) |
+
+## Which tool should I use?
+
+- Use `tscircuit.com/editor` for quick browser experiments.
+- Use the CLI for local projects, package development, and repository workflows.
+- Use Runframe when embedding live tscircuit previews in another web app.
+- Use the viewers when you already have Circuit JSON and need a specific visual
+  representation.
+- Use the converters when you need to import, export, manufacture, or exchange
+  designs with another CAD or fabrication workflow.
