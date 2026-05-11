@@ -1,0 +1,271 @@
+---
+title: 'ESP32 Module Schematic'
+description: 'Create a schematic-only ESP32 module development board'
+icon: 'code'
+---
+
+## Overview
+
+This tutorial builds a schematic-only ESP32 module board. It uses an ESP32-WROOM
+style module instead of the bare ESP32-D0WD chip, so the crystal, flash, RF
+matching network, and antenna are already handled inside the module. That lets
+the carrier schematic focus on power, programming, bootstrapping, reset, and
+useful headers.
+
+The circuit includes:
+
+- ESP32 module
+- 3.3 V regulator input and decoupling
+- USB-to-UART programming header
+- Enable and boot buttons
+- Pullups for `EN` and `IO0`
+- UART programming traces
+- GPIO breakout header
+
+Reference circuits:
+
+- [Hardware Academy ESP32 custom PCB tutorial](https://thehardwareacademy.com/courses/tutorial-full-length-how-to-design-a-custom-esp32-pcb/)
+- [Original tscircuit ESP32 board sketch](https://tscircuit.com/seveibar/wifi-test-board-1)
+
+## Module-first schematic strategy
+
+When using an ESP32 module, do not recreate the RF and flash circuitry from the
+bare-chip design. Treat the module like the main chip in the schematic and route
+the board-level support circuitry around it.
+
+Use a bare ESP32-D0WD schematic when you are designing the module itself. Use an
+ESP32-WROOM style module schematic when you are designing a board that the module
+is soldered onto.
+
+## Main module symbol
+
+Start with a custom `chip` symbol for the module. The pins below are not every
+pin on every ESP32 module variant, but they cover the board-level signals used
+in this tutorial.
+
+```tsx title="Esp32Module.tsx"
+export const Esp32Module = () => (
+  <chip
+    name="U1"
+    manufacturerPartNumber="ESP32-WROOM-32E"
+    schX={0}
+    schY={0}
+    schPortArrangement={{
+      leftSide: {
+        pins: ["GND1", "3V3", "EN", "IO36", "IO39", "IO34", "IO35"],
+        direction: "top-to-bottom",
+      },
+      rightSide: {
+        pins: ["TXD0", "RXD0", "IO0", "IO2", "IO4", "IO5", "GND2"],
+        direction: "top-to-bottom",
+      },
+      bottomSide: {
+        pins: ["IO18", "IO19", "IO21", "IO22", "IO23"],
+        direction: "left-to-right",
+      },
+    }}
+    pinLabels={{
+      GND1: "GND",
+      GND2: "GND",
+      "3V3": "3V3",
+      EN: "EN",
+      TXD0: "TX0",
+      RXD0: "RX0",
+      IO0: "BOOT / IO0",
+      IO2: "IO2",
+      IO4: "IO4",
+      IO5: "IO5",
+      IO18: "SCK / IO18",
+      IO19: "MISO / IO19",
+      IO21: "SDA / IO21",
+      IO22: "SCL / IO22",
+      IO23: "MOSI / IO23",
+      IO34: "ADC / IO34",
+      IO35: "ADC / IO35",
+      IO36: "ADC / IO36",
+      IO39: "ADC / IO39",
+    }}
+  />
+)
+```
+
+## Power input and decoupling
+
+The ESP32 module needs a stable 3.3 V rail. Place bulk capacitance near the
+regulator and smaller decoupling capacitors near the module power pin.
+
+```tsx title="PowerSection.tsx"
+export const PowerSection = () => (
+  <group>
+    <powersource name="V3_3" voltage="3.3V" />
+    <netalias name="GND" />
+
+    <capacitor
+      name="C1"
+      capacitance="10uF"
+      footprint="0805"
+      schX={-6}
+      schY={3}
+      schRotation="90deg"
+    />
+    <capacitor
+      name="C2"
+      capacitance="0.1uF"
+      footprint="0603"
+      schX={-4}
+      schY={3}
+      schRotation="90deg"
+    />
+
+    <trace from=".V3_3 > .plus" to=".C1 > .pos" />
+    <trace from=".V3_3 > .plus" to=".C2 > .pos" />
+    <trace from=".C1 > .neg" to="net.GND" />
+    <trace from=".C2 > .neg" to="net.GND" />
+  </group>
+)
+```
+
+## Reset and boot strapping
+
+The `EN` pin should be pulled up to 3.3 V and pulled low by the reset button.
+The `IO0` boot pin should also be pulled up, then pulled low when entering the
+serial bootloader.
+
+```tsx title="ResetAndBoot.tsx"
+export const ResetAndBoot = () => (
+  <group>
+    <resistor name="R1" resistance="10k" footprint="0603" />
+    <resistor name="R2" resistance="10k" footprint="0603" />
+
+    <chip
+      name="SW1"
+      manufacturerPartNumber="RESET_BUTTON"
+      pinLabels={{ "1": "A", "2": "B" }}
+      schPortArrangement={{
+        leftSide: { pins: ["1"], direction: "top-to-bottom" },
+        rightSide: { pins: ["2"], direction: "top-to-bottom" },
+      }}
+    />
+    <chip
+      name="SW2"
+      manufacturerPartNumber="BOOT_BUTTON"
+      pinLabels={{ "1": "A", "2": "B" }}
+      schPortArrangement={{
+        leftSide: { pins: ["1"], direction: "top-to-bottom" },
+        rightSide: { pins: ["2"], direction: "top-to-bottom" },
+      }}
+    />
+
+    <trace from=".R1 > .left" to="net.V3_3" />
+    <trace from=".R1 > .right" to=".U1 > .EN" />
+    <trace from=".SW1 > .1" to=".U1 > .EN" />
+    <trace from=".SW1 > .2" to="net.GND" />
+
+    <trace from=".R2 > .left" to="net.V3_3" />
+    <trace from=".R2 > .right" to=".U1 > .IO0" />
+    <trace from=".SW2 > .1" to=".U1 > .IO0" />
+    <trace from=".SW2 > .2" to="net.GND" />
+  </group>
+)
+```
+
+## USB-to-UART programming header
+
+For a schematic-only board, a programming header is enough to show the required
+connections. Connect the programmer TX pin to the ESP32 `RXD0` pin, and the
+programmer RX pin to the ESP32 `TXD0` pin.
+
+```tsx title="ProgrammingHeader.tsx"
+export const ProgrammingHeader = () => (
+  <chip
+    name="J1"
+    manufacturerPartNumber="USB_UART_HEADER"
+    pinLabels={{
+      "1": "3V3",
+      "2": "GND",
+      "3": "TX_TO_ESP32_RX",
+      "4": "RX_FROM_ESP32_TX",
+      "5": "DTR",
+      "6": "RTS",
+    }}
+    schPortArrangement={{
+      rightSide: {
+        pins: ["1", "2", "3", "4", "5", "6"],
+        direction: "top-to-bottom",
+      },
+    }}
+  />
+)
+```
+
+## Full schematic
+
+Put the pieces together into one schematic. This example leaves automatic
+USB-programming transistors out to keep the schematic readable; the manual
+`RESET` and `BOOT` buttons are enough for a first module board.
+
+```tsx title="Esp32ModuleBoard.tsx"
+export const Esp32ModuleBoard = () => (
+  <group subcircuit routingDisabled>
+    <Esp32Module />
+    <PowerSection />
+    <ResetAndBoot />
+    <ProgrammingHeader />
+
+    <chip
+      name="J2"
+      manufacturerPartNumber="GPIO_HEADER"
+      pinLabels={{
+        "1": "3V3",
+        "2": "GND",
+        "3": "IO21_SDA",
+        "4": "IO22_SCL",
+        "5": "IO18_SCK",
+        "6": "IO19_MISO",
+        "7": "IO23_MOSI",
+        "8": "IO5_CS",
+      }}
+      schPortArrangement={{
+        rightSide: {
+          pins: ["1", "2", "3", "4", "5", "6", "7", "8"],
+          direction: "top-to-bottom",
+        },
+      }}
+    />
+
+    <trace from="net.V3_3" to=".U1 > .3V3" />
+    <trace from="net.GND" to=".U1 > .GND1" />
+    <trace from="net.GND" to=".U1 > .GND2" />
+
+    <trace from=".J1 > .1" to="net.V3_3" />
+    <trace from=".J1 > .2" to="net.GND" />
+    <trace from=".J1 > .3" to=".U1 > .RXD0" />
+    <trace from=".J1 > .4" to=".U1 > .TXD0" />
+
+    <trace from=".J2 > .1" to="net.V3_3" />
+    <trace from=".J2 > .2" to="net.GND" />
+    <trace from=".J2 > .3" to=".U1 > .IO21" />
+    <trace from=".J2 > .4" to=".U1 > .IO22" />
+    <trace from=".J2 > .5" to=".U1 > .IO18" />
+    <trace from=".J2 > .6" to=".U1 > .IO19" />
+    <trace from=".J2 > .7" to=".U1 > .IO23" />
+    <trace from=".J2 > .8" to=".U1 > .IO5" />
+  </group>
+)
+```
+
+## Review checklist
+
+- `3V3` and `GND` are connected to the module and headers.
+- `EN` has a pullup and a reset path to ground.
+- `IO0` has a pullup and a bootloader path to ground.
+- UART TX/RX cross between the USB-to-UART header and the ESP32 module.
+- Decoupling capacitors sit on the 3.3 V rail near the module.
+- Strapping pins are not accidentally forced into a bad boot mode by external
+  circuitry.
+
+## Next steps
+
+After the schematic is correct, add the physical ESP32 module footprint, USB
+connector or USB-to-UART IC, regulator part number, and board outline. Then
+switch from schematic-only work to PCB placement and routing.
