@@ -1,0 +1,421 @@
+---
+title: 'ESP32 PCB Layout and Routing'
+description: 'Place and route an ESP32 module board'
+icon: 'code'
+---
+
+## Overview
+
+This tutorial takes an ESP32 module schematic and turns it into a PCB layout.
+The example uses an ESP32-WROOM style module, a USB-C connector, a 3.3 V
+regulator, boot and reset buttons, programming UART, and two header rows.
+
+The layout rules are the important part:
+
+- Put the ESP32 module at the board edge so the antenna can overhang or face an
+  empty keepout.
+- Keep copper, planes, components, and traces away from the antenna zone.
+- Place the 3.3 V regulator and decoupling capacitors close to the module power
+  pins.
+- Keep the boot and reset controls close to the module.
+- Route USB and UART signals before slower GPIO header signals.
+
+## Reference Material
+
+Use the Espressif layout guide while checking the board:
+
+- [ESP32 PCB layout design guidelines](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32/pcb-layout-design.html)
+- [ESP32 schematic checklist](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32/schematic-checklist.html)
+
+## Define Placement Constants
+
+Start by defining fixed placement points. This keeps the layout easy to adjust
+without searching through every component.
+
+```tsx title="esp32Layout.tsx"
+const P = {
+  module: { x: 0, y: 18 },
+  usbc: { x: 0, y: -26 },
+  regulator: { x: -13, y: -16 },
+  serial: { x: 11, y: -15 },
+  reset: { x: -16, y: 5 },
+  boot: { x: 16, y: 5 },
+  leftHeader: { x: -23, y: 3 },
+  rightHeader: { x: 23, y: 3 },
+}
+```
+
+The ESP32 module is intentionally near the top edge of the board. Leave the
+antenna end facing out, and keep the rectangle in front of it free of copper
+and parts.
+
+## Place the ESP32 Module
+
+Model the module as a castellated `chip` with the key power, boot, UART, and
+GPIO pins labeled. The footprint name can be swapped for a more exact module
+footprint later.
+
+```tsx title="Esp32Module.tsx"
+const Esp32Module = () => (
+  <chip
+    name="U1"
+    manufacturerPartNumber="ESP32-WROOM-32E"
+    footprint="esp32-wroom-32"
+    pcbX={P.module.x}
+    pcbY={P.module.y}
+    schX={0}
+    schY={4}
+    pinLabels={{
+      "1": "GND",
+      "2": "3V3",
+      "3": "EN",
+      "4": "IO36",
+      "5": "IO39",
+      "6": "IO34",
+      "7": "IO35",
+      "8": "IO32",
+      "9": "IO33",
+      "10": "IO25",
+      "11": "IO26",
+      "12": "IO27",
+      "13": "IO14",
+      "14": "IO12",
+      "15": "GND",
+      "16": "IO13",
+      "17": "IO9",
+      "18": "IO10",
+      "19": "IO11",
+      "20": "IO6",
+      "21": "IO7",
+      "22": "IO8",
+      "23": "IO15",
+      "24": "IO2",
+      "25": "IO0",
+      "26": "IO4",
+      "27": "IO16",
+      "28": "IO17",
+      "29": "IO5",
+      "30": "IO18",
+      "31": "IO19",
+      "32": "GND",
+      "33": "IO21",
+      "34": "RXD0",
+      "35": "TXD0",
+      "36": "IO22",
+      "37": "IO23",
+      "38": "GND",
+    }}
+    schPortArrangement={{
+      leftSide: {
+        pins: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"],
+        direction: "top-to-bottom",
+      },
+      rightSide: {
+        pins: ["38", "37", "36", "35", "34", "33", "32", "31", "30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20"],
+        direction: "top-to-bottom",
+      },
+    }}
+  />
+)
+```
+
+## Place USB and Power
+
+Put USB-C on the bottom edge, then keep the power path short: USB `VBUS` to the
+3.3 V regulator input, regulator output to the ESP32 `3V3` pin, and decoupling
+capacitors next to the regulator and module.
+
+```tsx title="PowerAndUsb.tsx"
+const PowerAndUsb = () => (
+  <group name="POWER_USB">
+    <chip
+      name="J1"
+      manufacturerPartNumber="USB_C_RECEPTACLE"
+      footprint="usb-c"
+      pcbX={P.usbc.x}
+      pcbY={P.usbc.y}
+      schX={-12}
+      schY={-7}
+      pinLabels={{
+        A1: "GND",
+        A4: "VBUS",
+        A5: "CC1",
+        A6: "D+",
+        A7: "D-",
+        B5: "CC2",
+      }}
+      schPortArrangement={{
+        rightSide: {
+          pins: ["A4", "A6", "A7", "A5", "B5", "A1"],
+          direction: "top-to-bottom",
+        },
+      }}
+    />
+    <chip
+      name="U2"
+      manufacturerPartNumber="AP2112K-3.3"
+      footprint="sot23-5"
+      pcbX={P.regulator.x}
+      pcbY={P.regulator.y}
+      schX={-7}
+      schY={-4}
+      pinLabels={{ "1": "VIN", "2": "GND", "3": "EN", "4": "NC", "5": "VOUT" }}
+      schPortArrangement={{
+        leftSide: {
+          pins: ["1", "3"],
+          direction: "top-to-bottom",
+        },
+        rightSide: {
+          pins: ["5"],
+          direction: "top-to-bottom",
+        },
+        bottomSide: {
+          pins: ["2"],
+          direction: "left-to-right",
+        },
+      }}
+    />
+    <capacitor name="C1" capacitance="10uF" footprint="0603" pcbX={-18} pcbY={-15} schX={-8} schY={-6} />
+    <capacitor name="C2" capacitance="10uF" footprint="0603" pcbX={-8} pcbY={-15} schX={-5} schY={-6} />
+    <capacitor name="C3" capacitance="100nF" footprint="0603" pcbX={-3} pcbY={13} schX={-2} schY={1} />
+    <resistor name="R1" resistance="5.1k" footprint="0603" pcbX={-5} pcbY={-22} schX={-9} schY={-10} />
+    <resistor name="R2" resistance="5.1k" footprint="0603" pcbX={5} pcbY={-22} schX={-7} schY={-10} />
+
+    <trace from=".J1 > .A4" to="net.VBUS" />
+    <trace from=".J1 > .A1" to="net.GND" />
+    <trace from=".J1 > .A5" to=".R1 > .left" />
+    <trace from=".J1 > .B5" to=".R2 > .left" />
+    <trace from=".R1 > .right" to="net.GND" />
+    <trace from=".R2 > .right" to="net.GND" />
+    <trace from="net.VBUS" to=".U2 > .1" />
+    <trace from=".U2 > .3" to="net.VBUS" />
+    <trace from=".U2 > .2" to="net.GND" />
+    <trace from=".U2 > .5" to="net.3V3" />
+    <trace from=".C1 > .pos" to="net.VBUS" />
+    <trace from=".C1 > .neg" to="net.GND" />
+    <trace from=".C2 > .pos" to="net.3V3" />
+    <trace from=".C2 > .neg" to="net.GND" />
+    <trace from=".C3 > .pos" to="net.3V3" />
+    <trace from=".C3 > .neg" to="net.GND" />
+    <trace from="net.3V3" to=".U1 > .2" />
+    <trace from=".U1 > .1" to="net.GND" />
+    <trace from=".U1 > .15" to="net.GND" />
+    <trace from=".U1 > .32" to="net.GND" />
+    <trace from=".U1 > .38" to="net.GND" />
+  </group>
+)
+```
+
+## Place Boot, Reset, and USB Serial
+
+Keep the reset and boot buttons close to the module pins. Put the USB serial
+bridge between the USB connector and ESP32 UART pins so those traces stay
+short.
+
+```tsx title="ProgrammingControls.tsx"
+const ProgrammingControls = () => (
+  <group name="PROGRAMMING">
+    <chip
+      name="U3"
+      manufacturerPartNumber="USB_SERIAL"
+      footprint="qfn16"
+      pcbX={P.serial.x}
+      pcbY={P.serial.y}
+      schX={6}
+      schY={-7}
+      pinLabels={{
+        "1": "D+",
+        "2": "D-",
+        "3": "TXD",
+        "4": "RXD",
+        "5": "DTR",
+        "6": "RTS",
+        "7": "3V3",
+        "8": "GND",
+      }}
+      schPortArrangement={{
+        leftSide: {
+          pins: ["1", "2"],
+          direction: "top-to-bottom",
+        },
+        rightSide: {
+          pins: ["3", "4", "5", "6", "7", "8"],
+          direction: "top-to-bottom",
+        },
+      }}
+    />
+    <chip
+      name="SW1"
+      manufacturerPartNumber="RESET_BUTTON"
+      footprint="smd-button"
+      pcbX={P.reset.x}
+      pcbY={P.reset.y}
+      schX={-7}
+      schY={3}
+      pinLabels={{ "1": "EN", "2": "GND" }}
+      schPortArrangement={{
+        rightSide: {
+          pins: ["1", "2"],
+          direction: "top-to-bottom",
+        },
+      }}
+    />
+    <chip
+      name="SW2"
+      manufacturerPartNumber="BOOT_BUTTON"
+      footprint="smd-button"
+      pcbX={P.boot.x}
+      pcbY={P.boot.y}
+      schX={8}
+      schY={3}
+      pinLabels={{ "1": "IO0", "2": "GND" }}
+      schPortArrangement={{
+        leftSide: {
+          pins: ["1", "2"],
+          direction: "top-to-bottom",
+        },
+      }}
+    />
+    <resistor name="R3" resistance="10k" footprint="0603" pcbX={-18} pcbY={9} schX={-5} schY={5} />
+    <resistor name="R4" resistance="10k" footprint="0603" pcbX={18} pcbY={9} schX={6} schY={5} />
+
+    <trace from=".J1 > .A6" to=".U3 > .1" />
+    <trace from=".J1 > .A7" to=".U3 > .2" />
+    <trace from=".U3 > .3" to=".U1 > .34" />
+    <trace from=".U3 > .4" to=".U1 > .35" />
+    <trace from=".U3 > .7" to="net.3V3" />
+    <trace from=".U3 > .8" to="net.GND" />
+    <trace from=".R3 > .left" to="net.3V3" />
+    <trace from=".R3 > .right" to=".U1 > .3" />
+    <trace from=".SW1 > .1" to=".U1 > .3" />
+    <trace from=".SW1 > .2" to="net.GND" />
+    <trace from=".R4 > .left" to="net.3V3" />
+    <trace from=".R4 > .right" to=".U1 > .25" />
+    <trace from=".SW2 > .1" to=".U1 > .25" />
+    <trace from=".SW2 > .2" to="net.GND" />
+  </group>
+)
+```
+
+## Add GPIO Headers
+
+Place headers down the left and right edges. This keeps the ESP32 module clear
+and gives GPIO traces short paths from the module to the board edge.
+
+```tsx title="Headers.tsx"
+const Headers = () => (
+  <group name="HEADERS">
+    <chip
+      name="J2"
+      manufacturerPartNumber="LEFT_GPIO_HEADER"
+      footprint="pinrow12"
+      pcbX={P.leftHeader.x}
+      pcbY={P.leftHeader.y}
+      schX={-12}
+      schY={4}
+      pinLabels={{
+        "1": "3V3",
+        "2": "GND",
+        "3": "IO36",
+        "4": "IO39",
+        "5": "IO34",
+        "6": "IO35",
+        "7": "IO32",
+        "8": "IO33",
+        "9": "IO25",
+        "10": "IO26",
+        "11": "IO27",
+        "12": "IO14",
+      }}
+      schPortArrangement={{
+        rightSide: {
+          pins: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
+          direction: "top-to-bottom",
+        },
+      }}
+    />
+    <chip
+      name="J3"
+      manufacturerPartNumber="RIGHT_GPIO_HEADER"
+      footprint="pinrow12"
+      pcbX={P.rightHeader.x}
+      pcbY={P.rightHeader.y}
+      schX={12}
+      schY={4}
+      pinLabels={{
+        "1": "GND",
+        "2": "IO23",
+        "3": "IO22",
+        "4": "TXD0",
+        "5": "RXD0",
+        "6": "IO21",
+        "7": "IO19",
+        "8": "IO18",
+        "9": "IO5",
+        "10": "IO17",
+        "11": "IO16",
+        "12": "IO4",
+      }}
+      schPortArrangement={{
+        leftSide: {
+          pins: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
+          direction: "top-to-bottom",
+        },
+      }}
+    />
+
+    <trace from=".J2 > .1" to="net.3V3" />
+    <trace from=".J2 > .2" to="net.GND" />
+    <trace from=".J2 > .3" to=".U1 > .4" />
+    <trace from=".J2 > .4" to=".U1 > .5" />
+    <trace from=".J2 > .5" to=".U1 > .6" />
+    <trace from=".J2 > .6" to=".U1 > .7" />
+    <trace from=".J2 > .7" to=".U1 > .8" />
+    <trace from=".J2 > .8" to=".U1 > .9" />
+    <trace from=".J2 > .9" to=".U1 > .10" />
+    <trace from=".J2 > .10" to=".U1 > .11" />
+    <trace from=".J2 > .11" to=".U1 > .12" />
+    <trace from=".J2 > .12" to=".U1 > .13" />
+    <trace from=".J3 > .1" to="net.GND" />
+    <trace from=".J3 > .2" to=".U1 > .37" />
+    <trace from=".J3 > .3" to=".U1 > .36" />
+    <trace from=".J3 > .4" to=".U1 > .35" />
+    <trace from=".J3 > .5" to=".U1 > .34" />
+    <trace from=".J3 > .6" to=".U1 > .33" />
+    <trace from=".J3 > .7" to=".U1 > .31" />
+    <trace from=".J3 > .8" to=".U1 > .30" />
+    <trace from=".J3 > .9" to=".U1 > .29" />
+    <trace from=".J3 > .10" to=".U1 > .28" />
+    <trace from=".J3 > .11" to=".U1 > .27" />
+    <trace from=".J3 > .12" to=".U1 > .26" />
+  </group>
+)
+```
+
+## Complete Board
+
+Combine the layout sections into one board.
+
+```tsx title="Esp32PcbLayout.tsx"
+export default () => (
+  <board width="55mm" height="65mm">
+    <Esp32Module />
+    <PowerAndUsb />
+    <ProgrammingControls />
+    <Headers />
+  </board>
+)
+```
+
+## Routing Checklist
+
+Use this checklist before exporting manufacturing files:
+
+- The antenna end of the ESP32 module faces the board edge.
+- No components or traces sit inside the antenna keepout area.
+- USB `D+` and `D-` route together and avoid sharp corners.
+- The 3.3 V regulator output and decoupling capacitors are close to the module.
+- `EN` and `IO0` have pull-ups and local buttons for reset and boot mode.
+- UART `TXD0` and `RXD0` are crossed correctly between the ESP32 and USB serial
+  bridge.
+- GPIO headers are at the board edge with short, direct routes.
