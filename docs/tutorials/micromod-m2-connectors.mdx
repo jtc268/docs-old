@@ -1,0 +1,148 @@
+---
+title: 'Using MicroMod M.2 Connectors'
+description: 'Design carrier boards around the SparkFun MicroMod M.2 connector and pinout'
+icon: 'code'
+---
+
+## Overview
+
+SparkFun MicroMod boards use a common M.2-style connector so a processor board
+can plug into different carrier boards. The processor board is the small board
+with the microcontroller. The carrier board is the larger board that provides
+power, connectors, sensors, displays, or other peripherals.
+
+The goal of a MicroMod carrier board is to depend on standard interface pins
+instead of one specific microcontroller. If your carrier board uses I2C, route to
+the MicroMod I2C pins. If it uses USB, route to USB. If it uses PWM, prefer the
+dedicated PWM pins before falling back to general GPIO.
+
+## Mechanical connector
+
+MicroMod uses an M.2 connector with the E-key position. SparkFun recommends a
+4.2 mm connector height, and its carrier designs move the mounting screw off the
+standard M.2 center line so incompatible M.2 devices cannot be secured in the
+carrier board.
+
+Useful references:
+
+- [SparkFun MicroMod overview](https://www.sparkfun.com/micromod)
+- [Getting Started with MicroMod](https://learn.sparkfun.com/tutorials/getting-started-with-micromod)
+- [MicroMod interface pinout PDF](https://cdn.sparkfun.com/assets/learn_tutorials/1/2/0/6/SparkFun_MicroMod_Interface_v1.0_-_Pinout.pdf)
+- [MicroMod pin descriptions PDF](https://cdn.sparkfun.com/assets/learn_tutorials/1/2/0/6/SparkFun_MicroMod_Interface_v1.0_-_Pin_Descriptions.pdf)
+- [MicroMod graphical pinout PDF](https://cdn.sparkfun.com/assets/learn_tutorials/1/1/8/9/MicroMod_General_Pinout_v10_Graphical_Datasheet.pdf)
+
+## Electrical checklist
+
+- Treat the connector as a 3.3 V interface unless the pin description says
+  otherwise.
+- Do not expose 3.3 V MicroMod pins to 5 V signals.
+- Bring in `3.3V` and `GND` first; most carrier peripherals should run from the
+  carrier board's regulated 3.3 V rail.
+- Route `USB_D+` and `USB_D-` if the carrier needs USB programming, USB data, or
+  USB power entry.
+- Route `RESET` and `BOOT` to accessible buttons or test points when the carrier
+  needs manual recovery or firmware flashing controls.
+- Put I2C pullups on the carrier board when using `I2C_SCL` and `I2C_SDA`.
+- Check the exact processor board documentation before relying on optional pins;
+  not every processor exposes every MicroMod function.
+
+## Common interface groups
+
+| Interface | Typical MicroMod signals | Carrier-board use |
+| --- | --- | --- |
+| Power | `3.3V`, `GND`, `USB_VIN`, `3.3V_EN`, `BATT_VIN/3` | Power input, regulation, battery monitoring, and enable control. |
+| USB | `USB_D+`, `USB_D-`, `USBHOST_D+`, `USBHOST_D-` | Programming, serial-over-USB, USB devices, or USB host mode when supported. |
+| UART | `UART_TX1`, `UART_RX1`, `UART_TX2`, `UART_RX2`, flow-control pins | Serial peripherals, radios, debug headers, or external modules. |
+| I2C | `I2C_SCL`, `I2C_SDA`, `I2C_INT`, `I2C_SCL1`, `I2C_SDA1` | Sensors, small displays, RTCs, and board-management devices. |
+| SPI and SDIO | `SPI_COPI`, `SPI_CIPO`, `SPI_SCK`, `SPI_CS#`, SDIO pins | Displays, flash, high-speed sensors, and SD cards. |
+| Analog and PWM | `A0`, `A1`, `PWM0`, `PWM1` | ADC inputs, dimming, motor control, and timing signals. |
+| GPIO and bus pins | `G0` through `G10`, `BUS0` through `BUS7` | General digital I/O or wider parallel-style carrier connections. |
+| Debug | `SWDIO`, `SWDCK`, `RESET`, `BOOT` | Programming and board bring-up. |
+
+## tscircuit pattern
+
+For early schematic work, model the MicroMod socket as a custom connector
+component with named ports. Keep the signal names aligned with the SparkFun
+pinout so the schematic remains portable across MicroMod processor boards.
+
+```tsx title="MicroModCarrierSocket.tsx"
+export const MicroModCarrierSocket = () => (
+  <component name="J1">
+    <schematicbox x={0} y={0} width="32mm" height="46mm" />
+    <schematictext x={0} y={21} text="MicroMod M.2 E-key socket" />
+
+    <port name="V3_3" x="-16mm" y="16mm" dir="left" />
+    <port name="GND" x="-16mm" y="13mm" dir="left" />
+    <port name="USB_D_P" x="-16mm" y="9mm" dir="left" />
+    <port name="USB_D_N" x="-16mm" y="6mm" dir="left" />
+    <port name="RESET" x="-16mm" y="2mm" dir="left" />
+    <port name="BOOT" x="-16mm" y="-1mm" dir="left" />
+
+    <port name="I2C_SCL" x="16mm" y="16mm" dir="right" />
+    <port name="I2C_SDA" x="16mm" y="13mm" dir="right" />
+    <port name="SPI_COPI" x="16mm" y="9mm" dir="right" />
+    <port name="SPI_CIPO" x="16mm" y="6mm" dir="right" />
+    <port name="SPI_SCK" x="16mm" y="3mm" dir="right" />
+    <port name="SPI_CS" x="16mm" y="0mm" dir="right" />
+    <port name="UART_TX1" x="16mm" y="-4mm" dir="right" />
+    <port name="UART_RX1" x="16mm" y="-7mm" dir="right" />
+    <port name="PWM0" x="16mm" y="-11mm" dir="right" />
+    <port name="PWM1" x="16mm" y="-14mm" dir="right" />
+  </component>
+)
+```
+
+This schematic symbol is intentionally small. Add more ports as your carrier
+needs them, then pair the symbol with the exact physical M.2 E-key footprint
+used by your board.
+
+## Example carrier connections
+
+The example below shows a carrier board that powers the MicroMod socket and
+adds an I2C sensor. The important part is that the carrier routes to MicroMod
+interface names, not to processor-specific package pins.
+
+```tsx title="MicroModSensorCarrier.tsx"
+export const MicroModSensorCarrier = () => (
+  <group>
+    <MicroModCarrierSocket />
+
+    <powersource name="V3_3" voltage="3.3V" />
+    <netalias name="GND" />
+
+    <chip
+      name="U1"
+      footprint="qfn16"
+      pinLabels={{
+        "1": "VCC",
+        "2": "GND",
+        "3": "SCL",
+        "4": "SDA",
+      }}
+    />
+
+    <resistor name="R1" resistance="4.7k" footprint="0603" />
+    <resistor name="R2" resistance="4.7k" footprint="0603" />
+    <trace from=".V3_3 > .plus" to=".J1 > .V3_3" />
+    <trace from="net.GND" to=".J1 > .GND" />
+    <trace from=".J1 > .I2C_SCL" to=".U1 > .SCL" />
+    <trace from=".J1 > .I2C_SDA" to=".U1 > .SDA" />
+    <trace from=".J1 > .I2C_SCL" to=".R1 > .left" />
+    <trace from=".J1 > .I2C_SDA" to=".R2 > .left" />
+    <trace from=".R1 > .right" to=".V3_3 > .plus" />
+    <trace from=".R2 > .right" to=".V3_3 > .plus" />
+  </group>
+)
+```
+
+## Carrier-board routing tips
+
+- Place the M.2 socket first, then constrain the processor keepout and screw
+  area before routing dense signals.
+- Keep `USB_D+` and `USB_D-` together as a differential pair.
+- Keep I2C short where possible and include only one pullup set per bus segment.
+- Put reset, boot, SWD, and power rails on test points for bring-up.
+- Leave unused optional functions disconnected instead of inventing
+  processor-specific meanings for them.
+- For reusable carrier boards, document which MicroMod interfaces are required
+  and which are optional.
