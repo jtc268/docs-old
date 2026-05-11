@@ -1,0 +1,442 @@
+---
+title: 'LED Letter Display'
+description: 'Draw block letters with a current-limited LED grid'
+icon: 'code'
+---
+
+## Overview
+
+This tutorial builds a reusable LED display snippet that draws any capital
+letter from `A` through `Z` on a PCB. The snippet uses a 5 by 7 bitmap font,
+places one LED for every lit cell, and adds a current-limiting resistor for
+each LED.
+
+The finished example includes:
+
+- A capital A-Z letter pattern map
+- One LED and one resistor per lit pixel
+- `power` and `gnd` props for connecting to existing nets
+- Grid-based PCB and schematic placement
+- A simple two-pin power connector example
+
+## Define letter patterns
+
+Start with a 5 by 7 bitmap font. Use `#` for an LED that should be present and
+`.` for an empty cell. Keeping the patterns as strings makes each letter easy
+to read and edit.
+
+```tsx title="letterPatterns.ts"
+export const LETTER_PATTERNS = {
+  A: [
+    ".###.",
+    "#...#",
+    "#...#",
+    "#####",
+    "#...#",
+    "#...#",
+    "#...#",
+  ],
+  B: [
+    "####.",
+    "#...#",
+    "#...#",
+    "####.",
+    "#...#",
+    "#...#",
+    "####.",
+  ],
+  C: [
+    ".####",
+    "#....",
+    "#....",
+    "#....",
+    "#....",
+    "#....",
+    ".####",
+  ],
+  D: [
+    "####.",
+    "#...#",
+    "#...#",
+    "#...#",
+    "#...#",
+    "#...#",
+    "####.",
+  ],
+  E: [
+    "#####",
+    "#....",
+    "#....",
+    "####.",
+    "#....",
+    "#....",
+    "#####",
+  ],
+  F: [
+    "#####",
+    "#....",
+    "#....",
+    "####.",
+    "#....",
+    "#....",
+    "#....",
+  ],
+  G: [
+    ".####",
+    "#....",
+    "#....",
+    "#.###",
+    "#...#",
+    "#...#",
+    ".###.",
+  ],
+  H: [
+    "#...#",
+    "#...#",
+    "#...#",
+    "#####",
+    "#...#",
+    "#...#",
+    "#...#",
+  ],
+  I: [
+    "#####",
+    "..#..",
+    "..#..",
+    "..#..",
+    "..#..",
+    "..#..",
+    "#####",
+  ],
+  J: [
+    "..###",
+    "...#.",
+    "...#.",
+    "...#.",
+    "...#.",
+    "#..#.",
+    ".##..",
+  ],
+  K: [
+    "#...#",
+    "#..#.",
+    "#.#..",
+    "##...",
+    "#.#..",
+    "#..#.",
+    "#...#",
+  ],
+  L: [
+    "#....",
+    "#....",
+    "#....",
+    "#....",
+    "#....",
+    "#....",
+    "#####",
+  ],
+  M: [
+    "#...#",
+    "##.##",
+    "#.#.#",
+    "#.#.#",
+    "#...#",
+    "#...#",
+    "#...#",
+  ],
+  N: [
+    "#...#",
+    "##..#",
+    "##..#",
+    "#.#.#",
+    "#..##",
+    "#..##",
+    "#...#",
+  ],
+  O: [
+    ".###.",
+    "#...#",
+    "#...#",
+    "#...#",
+    "#...#",
+    "#...#",
+    ".###.",
+  ],
+  P: [
+    "####.",
+    "#...#",
+    "#...#",
+    "####.",
+    "#....",
+    "#....",
+    "#....",
+  ],
+  Q: [
+    ".###.",
+    "#...#",
+    "#...#",
+    "#...#",
+    "#.#.#",
+    "#..#.",
+    ".##.#",
+  ],
+  R: [
+    "####.",
+    "#...#",
+    "#...#",
+    "####.",
+    "#.#..",
+    "#..#.",
+    "#...#",
+  ],
+  S: [
+    ".####",
+    "#....",
+    "#....",
+    ".###.",
+    "....#",
+    "....#",
+    "####.",
+  ],
+  T: [
+    "#####",
+    "..#..",
+    "..#..",
+    "..#..",
+    "..#..",
+    "..#..",
+    "..#..",
+  ],
+  U: [
+    "#...#",
+    "#...#",
+    "#...#",
+    "#...#",
+    "#...#",
+    "#...#",
+    ".###.",
+  ],
+  V: [
+    "#...#",
+    "#...#",
+    "#...#",
+    "#...#",
+    "#...#",
+    ".#.#.",
+    "..#..",
+  ],
+  W: [
+    "#...#",
+    "#...#",
+    "#...#",
+    "#.#.#",
+    "#.#.#",
+    "##.##",
+    "#...#",
+  ],
+  X: [
+    "#...#",
+    "#...#",
+    ".#.#.",
+    "..#..",
+    ".#.#.",
+    "#...#",
+    "#...#",
+  ],
+  Y: [
+    "#...#",
+    "#...#",
+    ".#.#.",
+    "..#..",
+    "..#..",
+    "..#..",
+    "..#..",
+  ],
+  Z: [
+    "#####",
+    "....#",
+    "...#.",
+    "..#..",
+    ".#...",
+    "#....",
+    "#####",
+  ],
+} as const
+
+export type LetterName = keyof typeof LETTER_PATTERNS
+```
+
+## Create the LED letter snippet
+
+The helper below turns each lit cell into a real LED pixel. Every LED gets a
+series resistor from the selected power net to the LED anode, and every LED
+cathode returns to the selected ground net.
+
+```tsx title="LedLetter.tsx"
+import { LETTER_PATTERNS, type LetterName } from "./letterPatterns"
+
+type LedLetterProps = {
+  letter: LetterName
+  power?: string
+  gnd?: string
+  name?: string
+  color?: "red" | "green" | "blue" | "yellow" | "white"
+  spacing?: number
+}
+
+export const LedLetter = ({
+  letter,
+  power = "net.VCC",
+  gnd = "net.GND",
+  name = "LETTER",
+  color = "red",
+  spacing = 2.54,
+}: LedLetterProps) => {
+  const pattern = LETTER_PATTERNS[letter]
+  const litCells = pattern.flatMap((row, rowIndex) =>
+    [...row].flatMap((cell, colIndex) =>
+      cell === "#"
+        ? [{ row: rowIndex, col: colIndex }]
+        : [],
+    ),
+  )
+
+  return (
+    <group name={name}>
+      {litCells.map(({ row, col }, index) => {
+        const ledName = `${name}_D${index + 1}`
+        const resistorName = `${name}_R${index + 1}`
+        const x = col * spacing
+        const y = -row * spacing
+
+        return (
+          <group key={`${row}-${col}`}>
+            <resistor
+              name={resistorName}
+              resistance="220"
+              footprint="0603"
+              pcbX={x - spacing * 0.45}
+              pcbY={y}
+              schX={x - spacing * 0.45}
+              schY={y}
+            />
+            <led
+              name={ledName}
+              color={color}
+              footprint="0603"
+              pcbX={x}
+              pcbY={y}
+              schX={x}
+              schY={y}
+            />
+            <trace from={power} to={`.${resistorName} > .left`} />
+            <trace
+              from={`.${resistorName} > .right`}
+              to={`.${ledName} > .pos`}
+            />
+            <trace from={`.${ledName} > .neg`} to={gnd} />
+          </group>
+        )
+      })}
+    </group>
+  )
+}
+```
+
+Use the snippet with any existing power and ground nets:
+
+```tsx
+<LedLetter letter="A" power="net.power" gnd="net.gnd" />
+```
+
+The `spacing` value controls the PCB and schematic grid. Increasing it makes a
+larger sign, and decreasing it makes a denser display.
+
+## Build the circuit
+
+Add power, ground, and the letter display. Change the `letter` prop to draw a
+different pattern from the same A-Z map.
+
+```tsx title="MyCircuit.tsx"
+import { LedLetter } from "./LedLetter"
+
+export const MyCircuit = () => (
+  <board width="35mm" height="50mm">
+    <powersource name="VCC" voltage="5V" />
+    <netalias name="GND" />
+
+    <LedLetter letter="A" power="net.VCC" gnd="net.GND" color="red" />
+  </board>
+)
+```
+
+The PCB view should show the LED footprints arranged into the selected block
+letter. Empty grid cells do not get components, which keeps the board compact
+and leaves room for mounting holes, labels, or a connector.
+
+## Add a connector
+
+For a standalone sign, add a two-pin power connector. The connector gives the
+board clear `VCC` and `GND` entry points.
+
+```tsx title="PowerConnector.tsx"
+export const PowerConnector = () => (
+  <chip
+    name="J1"
+    manufacturerPartNumber="POWER_HEADER_2PIN"
+    footprint="pinrow2"
+    pcbX={-7}
+    pcbY={4}
+    pinLabels={{
+      "1": "VCC",
+      "2": "GND",
+    }}
+    schPortArrangement={{
+      rightSide: {
+        pins: ["1", "2"],
+        direction: "top-to-bottom",
+      },
+    }}
+  />
+)
+```
+
+Wire the connector into the circuit:
+
+```tsx title="MyCircuit.tsx"
+import { LedLetter } from "./LedLetter"
+import { PowerConnector } from "./PowerConnector"
+
+export const MyCircuit = () => (
+  <board width="35mm" height="50mm">
+    <powersource name="VCC" voltage="5V" />
+    <netalias name="GND" />
+    <PowerConnector />
+    <LedLetter letter="A" power="net.VCC" gnd="net.GND" color="red" />
+
+    <trace from=".J1 > .1" to="net.VCC" />
+    <trace from=".J1 > .2" to="net.GND" />
+  </board>
+)
+```
+
+## Change the displayed letter
+
+To draw a different letter, update the `letter` prop:
+
+```tsx
+<LedLetter letter="H" power="net.VCC" gnd="net.GND" color="green" />
+```
+
+The `LetterName` type is generated from `LETTER_PATTERNS`, so TypeScript will
+autocomplete and validate capital letters from `A` through `Z`.
+
+## Layout tips
+
+- Increase `spacing` for large through-hole LEDs.
+- Use `0402` or `0603` LEDs for compact surface-mount signs.
+- Keep one resistor per LED unless you are deliberately building a scanned LED
+  matrix with row and column drivers.
+- Put connector pads near the edge of the board so the display is easy to mount.
+- Add silkscreen labels for `VCC` and `GND` before sending the design to a board
+  house.
