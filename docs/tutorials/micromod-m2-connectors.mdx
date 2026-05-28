@@ -1,0 +1,349 @@
+---
+title: 'Using MicroMod M.2 Connectors'
+description: 'Model a SparkFun MicroMod processor connector and route common carrier-board interfaces in tscircuit'
+icon: 'code'
+---
+
+## Overview
+
+SparkFun MicroMod uses a keyed 67-pin M.2 edge connector so one processor board
+can plug into many carrier boards. In tscircuit, the useful modeling trick is to
+treat the connector as the contract between the processor and the carrier:
+
+1. Create a connector component with stable, readable port names.
+2. Route only the interfaces your carrier board actually uses.
+3. Keep the electrical rules from the MicroMod spec visible near the code.
+
+This tutorial builds a reusable MicroMod connector component and a small carrier
+board example with power, reset, boot, I2C, SPI, UART, USB, PWM, and GPIO nets.
+
+## What MicroMod Exposes
+
+MicroMod signals are defined from the processor board point of view. Inputs go
+into the processor module and outputs are driven by the processor module. The
+connector is 3.3 V logic unless a pin explicitly says otherwise.
+
+Important groups to model first:
+
+| Group | Common pins | Carrier-board note |
+| --- | --- | --- |
+| Power | `3V3`, `GND`, `USB_VIN`, `3V3_EN`, `RTC_3V_BATT`, `BATT_VIN_DIV3` | Keep 3.3 V logic isolated from 5 V USB input. |
+| Reset and boot | `RESET_N`, `BOOT` | Open-drain style controls are normally buttons or test points. |
+| USB | `USB_D_P`, `USB_D_N`, optional host pair | Route as a differential pair when used. |
+| I2C | `I2C_SCL`, `I2C_SDA`, optional `I2C_INT_N` | Pullups live on the carrier board. |
+| SPI or SDIO | `SPI_COPI`, `SPI_CIPO`, `SPI_SCK`, `SPI_CS_N`, secondary SDIO pins | Use the secondary group for SDIO cards or extra SPI devices. |
+| UART | `UART_RX1`, `UART_TX1`, optional flow control and second UART | MicroMod primary debug serial is expected over USB. |
+| Analog/PWM/GPIO | `A0`, `A1`, `PWM0`, `PWM1`, `D0`, `D1`, `G0` through `G11` | Do not assume every general pin has ADC or PWM capability. |
+
+The spec notes that I2C lines are open drain with pullups on the carrier board,
+`3.3V_EN` enables the carrier's main 3.3 V path, and all exposed 3.3 V pins
+must not be driven with 5 V.
+
+## Create A Connector Component
+
+Start with a schematic-first connector. This keeps the signal names readable
+while you are deciding which MicroMod features your carrier board needs.
+
+Create `lib/MicroModM2Connector.tsx`:
+
+```tsx
+import { createUseComponent } from "tscircuit"
+import type { CommonLayoutProps } from "@tscircuit/props"
+
+export const micromodPinLabels = {
+  "1": "GND_A",
+  "2": "V3_3_A",
+  "3": "USB_D_P",
+  "4": "3V3_EN",
+  "5": "USB_D_N",
+  "6": "RESET_N",
+  "7": "GND_B",
+  "8": "G11_SWO",
+  "9": "USB_VIN",
+  "10": "D0",
+  "11": "BOOT",
+  "12": "I2C_SDA",
+  "13": "UART_RTS1",
+  "14": "I2C_SCL",
+  "15": "UART_CTS1",
+  "16": "I2C_INT_N",
+  "17": "UART_TX1",
+  "18": "D1_CAM_TRIG",
+  "19": "UART_RX1",
+  "20": "UART_RX2",
+  "21": "SWDCK",
+  "22": "UART_TX2",
+  "23": "SWDIO",
+  "24": "KEY",
+  "25": "KEY",
+  "26": "KEY",
+  "27": "KEY",
+  "28": "KEY",
+  "29": "KEY",
+  "30": "KEY",
+  "31": "KEY",
+  "32": "PWM0",
+  "33": "GND_C",
+  "34": "A0",
+  "35": "USBHOST_D_P",
+  "36": "GND_D",
+  "37": "USBHOST_D_N",
+  "38": "A1",
+  "39": "GND_E",
+  "40": "G0_BUS0",
+  "41": "CAN_RX",
+  "42": "G1_BUS1",
+  "43": "CAN_TX",
+  "44": "G2_BUS2",
+  "45": "GND_F",
+  "46": "G3_BUS3",
+  "47": "PWM1",
+  "48": "G4_BUS4",
+  "49": "BATT_VIN_DIV3",
+  "50": "AUD_BCLK",
+  "51": "I2C_SDA1",
+  "52": "AUD_LRCLK",
+  "53": "I2C_SCL1",
+  "54": "AUD_IN",
+  "55": "SPI_CS_N",
+  "56": "AUD_OUT",
+  "57": "SPI_SCK",
+  "58": "AUD_MCLK",
+  "59": "SPI_COPI",
+  "60": "SPI_SCK1_SDIO_CLK",
+  "61": "SPI_CIPO",
+  "62": "SPI_COPI1_SDIO_CMD",
+  "63": "G10_ADC_D_P_CAM_VSYNC",
+  "64": "SPI_CIPO1_SDIO_DATA0",
+  "65": "G9_ADC_D_N_CAM_HSYNC",
+  "66": "SDIO_DATA1",
+  "67": "G8",
+  "68": "SDIO_DATA2",
+  "69": "G7_BUS7",
+  "70": "SPI_CS1_N_SDIO_DATA3",
+  "71": "G6_BUS6",
+  "72": "RTC_3V_BATT",
+  "73": "G5_BUS5",
+  "74": "V3_3_B",
+  "75": "GND_G",
+} as const
+
+const pinNames = [...new Set(Object.values(micromodPinLabels))].filter(
+  (name) => name !== "KEY",
+)
+
+interface MicroModM2ConnectorProps extends CommonLayoutProps {
+  name: string
+}
+
+export const MicroModM2Connector = (props: MicroModM2ConnectorProps) => (
+  <chip
+    {...props}
+    manufacturerPartNumber="MicroMod M.2 67-pin connector"
+    footprint="m2-keyed-67p"
+    pinLabels={micromodPinLabels}
+    schPinSpacing={0.4}
+    schPortArrangement={{
+      leftSide: {
+        pins: [
+          "GND_A",
+          "V3_3_A",
+          "USB_VIN",
+          "3V3_EN",
+          "RESET_N",
+          "BOOT",
+          "USB_D_P",
+          "USB_D_N",
+          "I2C_SDA",
+          "I2C_SCL",
+          "UART_TX1",
+          "UART_RX1",
+          "SWDIO",
+          "SWDCK",
+        ],
+        direction: "top-to-bottom",
+      },
+      rightSide: {
+        pins: [
+          "SPI_COPI",
+          "SPI_CIPO",
+          "SPI_SCK",
+          "SPI_CS_N",
+          "A0",
+          "A1",
+          "PWM0",
+          "PWM1",
+          "D0",
+          "D1_CAM_TRIG",
+          "G0_BUS0",
+          "G1_BUS1",
+          "G2_BUS2",
+          "G3_BUS3",
+        ],
+        direction: "top-to-bottom",
+      },
+    }}
+  />
+)
+
+export const useMicroModM2Connector = createUseComponent(
+  MicroModM2Connector,
+  pinNames,
+)
+```
+
+The `footprint` string above is a placeholder for your selected M.2 connector
+land pattern. Before manufacturing, replace it with the footprint from the
+connector part you are buying or build a custom footprint from the connector
+datasheet. The schematic port names can stay stable even if the physical
+connector vendor changes.
+
+## Use A Small Carrier-Board Subset
+
+A carrier does not need to expose every MicroMod pin. Start with the interfaces
+you need and leave the rest unconnected.
+
+This example creates:
+
+- a 3.3 V rail and ground net,
+- reset and boot pushbuttons,
+- I2C pullups for a Qwiic-style connector,
+- one SPI peripheral header,
+- USB data lines,
+- a status LED on `PWM0`,
+- two general-purpose expansion pins.
+
+```tsx
+import {
+  useCapacitor,
+  useLed,
+  usePushButton,
+  useResistor,
+} from "tscircuit"
+import { useMicroModM2Connector } from "./lib/MicroModM2Connector"
+
+export const MicroModCarrierBoard = () => {
+  const J1 = useMicroModM2Connector("J1")
+
+  const R_I2C_SCL = useResistor("R1", {
+    resistance: "2.2k",
+    footprint: "0402",
+  })
+  const R_I2C_SDA = useResistor("R2", {
+    resistance: "2.2k",
+    footprint: "0402",
+  })
+  const R_LED = useResistor("R3", {
+    resistance: "1k",
+    footprint: "0402",
+  })
+  const C_BULK = useCapacitor("C1", {
+    capacitance: "10uF",
+    footprint: "0805",
+  })
+  const C_LOCAL = useCapacitor("C2", {
+    capacitance: "0.1uF",
+    footprint: "0402",
+  })
+
+  const RESET = usePushButton("SW1")
+  const BOOT = usePushButton("SW2")
+  const LED = useLed("D1", { footprint: "0603", color: "green" })
+
+  return (
+    <group>
+      <J1 schX={0} schY={0} />
+
+      {/* Power. 3V3_EN can enable the carrier regulator if your power tree uses it. */}
+      <trace from={J1.GND_A} to="net.GND" />
+      <trace from={J1.GND_B} to="net.GND" />
+      <trace from={J1.V3_3_A} to="net.3V3" />
+      <trace from={J1.V3_3_B} to="net.3V3" />
+      <trace from={J1["3V3_EN"]} to="net.3V3_ENABLE" />
+      <C_BULK pos="net.3V3" neg="net.GND" schX={-5} schY={4} />
+      <C_LOCAL pos="net.3V3" neg="net.GND" schX={-4} schY={4} />
+
+      {/* Open-drain reset and boot controls. */}
+      <RESET pin1={J1.RESET_N} pin2="net.GND" schX={-5} schY={1} />
+      <BOOT pin1={J1.BOOT} pin2="net.GND" schX={-5} schY={0} />
+
+      {/* I2C. Pullups live on the carrier board. */}
+      <R_I2C_SCL pin1="net.3V3" pin2={J1.I2C_SCL} schX={4} schY={3} />
+      <R_I2C_SDA pin1="net.3V3" pin2={J1.I2C_SDA} schX={4} schY={2} />
+      <trace from={J1.I2C_SCL} to="net.QWIIC_SCL" />
+      <trace from={J1.I2C_SDA} to="net.QWIIC_SDA" />
+
+      {/* SPI peripheral header. */}
+      <trace from={J1.SPI_COPI} to="net.SPI_COPI" />
+      <trace from={J1.SPI_CIPO} to="net.SPI_CIPO" />
+      <trace from={J1.SPI_SCK} to="net.SPI_SCK" />
+      <trace from={J1.SPI_CS_N} to="net.SPI_CS_N" />
+
+      {/* USB device pair. Keep these traces length-matched in PCB layout. */}
+      <trace from={J1.USB_D_P} to="net.USB_D_P" />
+      <trace from={J1.USB_D_N} to="net.USB_D_N" />
+      <trace from={J1.USB_VIN} to="net.USB_5V" />
+
+      {/* Simple status and expansion pins. */}
+      <R_LED pin1={J1.PWM0} pin2={LED.anode} />
+      <LED cathode="net.GND" />
+      <trace from={J1.G0_BUS0} to="net.EXPANSION_0" />
+      <trace from={J1.G1_BUS1} to="net.EXPANSION_1" />
+    </group>
+  )
+}
+```
+
+## Routing Checklist
+
+Use this checklist before turning the schematic into a board:
+
+1. Keep every MicroMod logic signal at 3.3 V. `USB_VIN` is the important
+   exception because it is the USB 5 V input.
+2. Put I2C pullups on the carrier board unless your design intentionally shares
+   a pullup bank somewhere else.
+3. Route `USB_D_P` and `USB_D_N` as a pair. Do the same for `USBHOST_D_P` and
+   `USBHOST_D_N` if your carrier uses host mode.
+4. Do not rely on `G0` through `G11` for ADC or PWM unless the specific
+   processor board documentation says that feature is available on that pin.
+5. Treat `RESET_N` and `BOOT` as open-drain controls. Buttons should pull them
+   low rather than drive them high.
+6. Leave audio, camera, SDIO, CAN, and SWD pins unconnected if your carrier
+   does not expose those features.
+7. Verify the actual connector footprint against the connector datasheet before
+   ordering boards. The schematic component is a signal contract, not a
+   replacement for a mechanical drawing.
+
+## When To Split The Component
+
+For a large carrier board, split the connector into grouped helper components or
+small net objects:
+
+```tsx
+export const connectMicroModI2c = (J1: ReturnType<typeof useMicroModM2Connector>) => (
+  <group>
+    <trace from={J1.I2C_SCL} to="net.I2C_SCL" />
+    <trace from={J1.I2C_SDA} to="net.I2C_SDA" />
+    <trace from={J1.I2C_INT_N} to="net.I2C_INT_N" />
+  </group>
+)
+
+export const connectMicroModSpi = (J1: ReturnType<typeof useMicroModM2Connector>) => (
+  <group>
+    <trace from={J1.SPI_COPI} to="net.SPI_COPI" />
+    <trace from={J1.SPI_CIPO} to="net.SPI_CIPO" />
+    <trace from={J1.SPI_SCK} to="net.SPI_SCK" />
+    <trace from={J1.SPI_CS_N} to="net.SPI_CS_N" />
+  </group>
+)
+```
+
+This keeps the main carrier board readable and makes it obvious which parts of
+the MicroMod interface are actually populated.
+
+## Reference Links
+
+- [SparkFun MicroMod overview](https://www.sparkfun.com/micromod)
+- [Getting started with MicroMod](https://learn.sparkfun.com/tutorials/getting-started-with-micromod)
+- [MicroMod interface pin descriptions](https://cdn.sparkfun.com/assets/learn_tutorials/1/2/0/6/SparkFun_MicroMod_Interface_v1.0_-_Pin_Descriptions.pdf)
+- [MicroMod interface pinout](https://cdn.sparkfun.com/assets/learn_tutorials/1/2/0/6/SparkFun_MicroMod_Interface_v1.0_-_Pinout.pdf)
